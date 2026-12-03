@@ -62,7 +62,8 @@
                     </div>
                 }
                 <label for="ProductImages">@(edit == null ? T("Product images","صور المنتج") : T("Upload additional images (optional)","تحميل صور إضافية (اختياري)"))</label>
-                <input type="file" name="@(edit == null ? "ProductImages" : "NewImages")" id="ProductImages" class="form-control" accept="image/*" multiple />
+                <input type="file" name="@(edit == null ? "ProductImages" : "NewImages")" id="ProductImages" class="form-control" accept=".jpg,.jpeg,.png,.webp,.bmp" multiple />
+                <small class="text-muted">@T("JPG, PNG, WebP or BMP. Up to 10 MB per image, 25 MP, 10 files and 25 MB per upload.","JPG أو PNG أو WebP أو BMP. حتى 10 ميغابايت و25 ميغابكسل للصورة، و10 ملفات و25 ميغابايت لكل رفع.")</small>
                 @Html.ValidationMessage("ProductImages",null,new {@class="text-danger"})
                 <div id="imagePreview" class="admin-image-gallery"></div>
             </section>

@@ -7,9 +7,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.CodeAnalysis;
 using Microsoft.EntityFrameworkCore;
-using System.Drawing;
-
-using System.Drawing.Imaging;
 using System.Globalization;
 
 namespace EcommerceWebApplication.Controllers
@@ -317,6 +314,15 @@ namespace EcommerceWebApplication.Controllers
             var rights = await _access.RightsAsync(User, AdminStaffAccess.Products, HttpContext.RequestAborted);
             if (!(rights.Edit)) return Forbid();
             if (!int.TryParse(User.FindFirst("UserId")?.Value, out var actor)) return Forbid();
+            var ct = HttpContext.RequestAborted;
+            List<byte[]> images;
+            try { images = await ProductImageProcessor.ProcessAsync(NewImages, ct); }
+            catch (ProductImageValidationException ex)
+            {
+                TempData["Error"] = ex.Message;
+                RestoreEditDisplay(model);
+                return View(model);
+            }
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
@@ -376,136 +382,15 @@ namespace EcommerceWebApplication.Controllers
                 }
 
 
-                // Image Upload Section
-                var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".bmp" };
-
-                //if (NewImages != null && NewImages.Count > 0)
-                //{
-                //    // Delete old images
-                //    var oldImages = _context.ProductImages.Where(i => i.ProductId == product.ProductId).ToList();
-                //    _context.ProductImages.RemoveRange(oldImages);
-                //    await _context.SaveChangesAsync();
-
-                //    foreach (var file in NewImages)
-                //    {
-                //        var ext = Path.GetExtension(file.FileName).ToLower();
-
-                //        if (!allowedExtensions.Contains(ext))
-                //        {
-                //            TempData["Error"] = "Only JPG, JPEG, PNG, BMP and WEBP files are allowed.";
-                //            return View(model);   // Not redirect — maintain form state
-                //        }
-
-                //        // WebP direct save
-                //        if (ext == ".webp")
-                //        {
-                //            using (var ms = new MemoryStream())
-                //            {
-                //                await file.CopyToAsync(ms);
-                //                _context.ProductImages.Add(new ProductImages
-                //                {
-                //                    ProductId = product.ProductId,
-                //                    ImageData = ms.ToArray(),
-                //                    ContentType = "image/webp",
-                //                    IsPrimary = false
-                //                });
-                //            }
-                //            continue;
-                //        }
-
-                //        // Compress other formats
-                //        using (var originalStream = file.OpenReadStream())
-                //        using (var originalImage = Image.FromStream(originalStream))
-                //        {
-                //            var compressedBytes = CompressImage(originalImage, 800, 800, 70L);
-
-                //            _context.ProductImages.Add(new ProductImages
-                //            {
-                //                ProductId = product.ProductId,
-                //                ImageData = compressedBytes,
-                //                ContentType = "image/jpeg",
-                //                IsPrimary = false
-                //            });
-                //        }
-                //    }
-
-                //    await _context.SaveChangesAsync();   // Save images
-                //}
-                if (NewImages != null && NewImages.Count > 0)
-                {
-                    foreach (var file in NewImages)
+                foreach (var bytes in images)
+                    _context.ProductImages.Add(new ProductImages
                     {
-                        var ext = Path.GetExtension(file.FileName).ToLower();
-
-                        if (!allowedExtensions.Contains(ext))
-                        {
-                            TempData["Error"] = "Only JPG, JPEG, PNG, BMP and WEBP files are allowed.";
-                            await transaction.RollbackAsync();
-                            _context.ChangeTracker.Clear();
-                            RestoreEditDisplay(model);
-                            return View(model);
-                        }
-
-                        if (ext == ".webp")
-                        {
-                            using var ms = new MemoryStream();
-                            await file.CopyToAsync(ms);
-
-                            _context.ProductImages.Add(new ProductImages
-                            {
-                                ProductId = product.ProductId,
-                                ImageData = ms.ToArray(),
-                                ContentType = "image/webp",
-                                IsPrimary = false
-                            });
-                        }
-                        //else
-                        //{
-                        //    using var originalStream = file.OpenReadStream();
-                        //    using var originalImage = Image.FromStream(originalStream);
-
-                        //    var compressedBytes = CompressImage(originalImage, 800, 800, 70L);
-
-                        //    _context.ProductImages.Add(new ProductImages
-                        //    {
-                        //        ProductId = product.ProductId,
-                        //        ImageData = compressedBytes,
-                        //        ContentType = "image/jpeg",
-                        //        IsPrimary = false
-                        //    });
-                        //}
-                        else
-                        {
-                            using var stream = file.OpenReadStream();
-                            using var image = Image.FromStream(stream);
-
-                            bool hasAlpha = Image.IsAlphaPixelFormat(image.PixelFormat);
-
-                            byte[] finalImage;
-
-                            if (hasAlpha && ext == ".png")
-                            {
-                                // ✅ Transparent PNG
-                                finalImage = ImageHelper.CompressPng(image, 800, 800);
-                            }
-                            else
-                            {
-                                // ✅ Normal image
-                                finalImage = ImageHelper.CompressImage(image, 800, 800, 70L);
-                            }
-
-                            _context.ProductImages.Add(new ProductImages
-                            {
-                                ProductId = product.ProductId,
-                                ImageData = finalImage,
-                                ContentType = ext == ".png" ? "image/png" : "image/jpeg",
-                                IsPrimary = false
-                            });
-                        }
-                    }
-
-                    await _context.SaveChangesAsync();
-                }
+                        ProductId = product.ProductId,
+                        ImageData = bytes,
+                        ContentType = ProductImageProcessor.ContentType,
+                        IsPrimary = false
+                    });
+                if (images.Count != 0) await _context.SaveChangesAsync();
                 await transaction.CommitAsync();
                 TempData["Success"] = "Product updated successfully!";
                 return RedirectToAction("ProductList");
@@ -708,6 +593,15 @@ namespace EcommerceWebApplication.Controllers
                 LoadEditorOptions(model.CategoryId);
                 return View(model);
             }
+            var ct = HttpContext.RequestAborted;
+            List<byte[]> images;
+            try { images = await ProductImageProcessor.ProcessAsync(model.ProductImages, ct); }
+            catch (ProductImageValidationException ex)
+            {
+                TempData["Error"] = ex.Message;
+                LoadEditorOptions(model.CategoryId);
+                return View(model);
+            }
             // Serialize catalog identity checks and insertion when a barcode is supplied.
             using var transaction = await _context.Database.BeginTransactionAsync(
                 model.Ds_Barcode == null ? System.Data.IsolationLevel.ReadCommitted : System.Data.IsolationLevel.Serializable);
@@ -725,25 +619,6 @@ namespace EcommerceWebApplication.Controllers
                         return View(model);
                     }
                 }
-                // ✅ Allowed Image Extensions
-                var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".webp", ".bmp" };
-
-                // Validate All Images First
-                if (model.ProductImages != null && model.ProductImages.Count > 0)
-                {
-                    foreach (var file in model.ProductImages)
-                    {
-                        var ext = Path.GetExtension(file.FileName).ToLower();
-                        if (!allowedExtensions.Contains(ext))
-                        {
-                            TempData["Error"] = "Only JPG, JPEG, PNG, BMP and WEBP files are allowed.";
-                            LoadEditorOptions(model.CategoryId);
-                            return View(model);
-                        }
-                    }
-                }
-
-
                 var product = new Products
                 {
                     CategoryId = model.CategoryId,
@@ -782,104 +657,15 @@ namespace EcommerceWebApplication.Controllers
                 _context.ProductStocks.Add(stockEntry);
                 await _context.SaveChangesAsync();
 
-                // Save Images with Compression
-                // Save Images with Compression
-                //if (model.ProductImages != null && model.ProductImages.Count > 0)
-                //{
-                //    foreach (var file in model.ProductImages)
-                //    {
-                //        var ext = Path.GetExtension(file.FileName).ToLower();
-
-                //        // WEBP ko alag handle
-                //        if (ext == ".webp")
-                //        {
-                //            using (var ms = new MemoryStream())
-                //            {
-                //                await file.CopyToAsync(ms);
-                //                _context.ProductImages.Add(new ProductImages
-                //                {
-                //                    ProductId = product.ProductId,
-                //                    ImageData = ms.ToArray(),
-                //                    ContentType = "image/webp",
-                //                    IsPrimary = false
-                //                });
-                //            }
-                //            continue;
-                //        }
-
-                //        // Other image formats
-                //        using (var originalStream = file.OpenReadStream())
-                //        using (var originalImage = Image.FromStream(originalStream))
-                //        {
-                //            var compressedBytes = CompressImage(originalImage, 800, 800, 70L);
-
-                //            _context.ProductImages.Add(new ProductImages
-                //            {
-                //                ProductId = product.ProductId,
-                //                ImageData = compressedBytes,
-                //                ContentType = "image/jpeg",
-                //                IsPrimary = false
-                //            });
-                //        }
-                //    }
-
-                //    // <<—— YEH MISSING THA
-                //    await _context.SaveChangesAsync();
-                //}
-                // Save Images with Smart Compression
-                if (model.ProductImages != null && model.ProductImages.Count > 0)
-                {
-                    foreach (var file in model.ProductImages)
+                foreach (var bytes in images)
+                    _context.ProductImages.Add(new ProductImages
                     {
-                        var ext = Path.GetExtension(file.FileName).ToLower();
-
-                        // ✅ WEBP → direct save
-                        if (ext == ".webp")
-                        {
-                            using var ms = new MemoryStream();
-                            await file.CopyToAsync(ms);
-
-                            _context.ProductImages.Add(new ProductImages
-                            {
-                                ProductId = product.ProductId,
-                                ImageData = ms.ToArray(),
-                                ContentType = "image/webp",
-                                IsPrimary = false
-                            });
-
-                            continue;
-                        }
-
-                        // ✅ Other formats (JPG, PNG, BMP)
-                        using var stream = file.OpenReadStream();
-                        using var image = Image.FromStream(stream);
-
-                        bool hasAlpha = Image.IsAlphaPixelFormat(image.PixelFormat);
-
-                        byte[] finalImage;
-
-                        if (hasAlpha && ext == ".png")
-                        {
-                            // ✅ Transparent PNG
-                            finalImage = ImageHelper.CompressPng(image, 800, 800);
-                        }
-                        else
-                        {
-                            // ✅ Normal image → JPG compress
-                            finalImage = ImageHelper.CompressImage(image, 800, 800, 70L);
-                        }
-
-                        _context.ProductImages.Add(new ProductImages
-                        {
-                            ProductId = product.ProductId,
-                            ImageData = finalImage,
-                            ContentType = ext == ".png" ? "image/png" : "image/jpeg",
-                            IsPrimary = false
-                        });
-                    }
-
-                    await _context.SaveChangesAsync();
-                }
+                        ProductId = product.ProductId,
+                        ImageData = bytes,
+                        ContentType = ProductImageProcessor.ContentType,
+                        IsPrimary = false
+                    });
+                if (images.Count != 0) await _context.SaveChangesAsync();
 
                 if (model.Specifications != null && model.Specifications.Count > 0)
                 {
@@ -940,38 +726,6 @@ namespace EcommerceWebApplication.Controllers
             }
         }
 
-        private byte[] CompressImage(Image image, int maxWidth, int maxHeight, long quality)
-        {
-            // ✅ Resize proportionally
-            int newWidth = image.Width;
-            int newHeight = image.Height;
-
-            if (image.Width > maxWidth || image.Height > maxHeight)
-            {
-                double widthRatio = (double)maxWidth / image.Width;
-                double heightRatio = (double)maxHeight / image.Height;
-                double ratio = Math.Min(widthRatio, heightRatio);
-
-                newWidth = (int)(image.Width * ratio);
-                newHeight = (int)(image.Height * ratio);
-            }
-
-            using (var resizedBitmap = new Bitmap(image, newWidth, newHeight))
-            using (var ms = new MemoryStream())
-            {
-                // ✅ Get JPEG encoder
-                var jpegEncoder = ImageCodecInfo.GetImageEncoders().First(c => c.FormatID == ImageFormat.Jpeg.Guid);
-
-                // ✅ Set compression quality
-                var encoderParams = new EncoderParameters(1);
-                encoderParams.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, quality);
-
-                // ✅ Save compressed image
-                resizedBitmap.Save(ms, jpegEncoder, encoderParams);
-
-                return ms.ToArray();
-            }
-        }
         [HttpGet]
         public async Task<IActionResult> AutoCompleteSql(string term)
         {
