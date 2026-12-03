@@ -548,66 +548,68 @@ public class VendorController(EcommerceDbContext db, IConfiguration configuratio
         var s=await db.VendorProductSubmissions.SingleOrDefaultAsync(x=>x.SubmissionId==submissionId && x.VendorId==id,ct);
         if(s==null) return NotFound();
         if(s.Status!="Pending" || !s.RowVersion.SequenceEqual(expected)) return Conflict("Submission changed; reload.");
-        if(decision=="Reject")
+        try
         {
-            s.Status="Rejected";
-        }
-        else
-        {
-            if(!await db.Vendors.AnyAsync(v=>v.VendorId==id && v.Status=="Approved",ct) ||
-                !await db.SubCategories.AnyAsync(c=>c.SubCategoryId==s.SubCategoryId && c.IsActive &&
-                    c.ParentCategoryId==s.CategoryId && c.ParentCategory.IsActive,ct) ||
-                (s.BrandId.HasValue && !await db.Brand.AnyAsync(b=>b.BrandId==s.BrandId,ct)))
-                return Conflict("Vendor or catalog master is no longer valid.");
-            if(await db.VendorListings.AnyAsync(l=>l.VendorId==id && l.SellerSku==s.SellerSku,ct))
-                return Conflict("Seller SKU already exists.");
-            int productId;
-            if(decision=="LinkExisting")
+            if(decision=="Reject")
             {
-                var selected=await ProductCandidates(s).Where(p=>p.ProductId==existingProductId && p.IsActive &&
-                    p.CategoryId==s.CategoryId && p.SubCategoryId==s.SubCategoryId && p.BrandId==s.BrandId &&
-                    (s.Barcode==null || (p.Ds_Barcode!=null && p.Ds_Barcode.Trim()==s.Barcode)))
-                    .Select(p=>new {p.ProductId}).SingleOrDefaultAsync(ct);
-                if(selected==null) return Conflict("Select an active matching catalog product.");
-                productId=selected.ProductId;
-                if(await db.VendorListings.AnyAsync(l=>l.VendorId==id && l.ProductId==productId,ct))
-                    return Conflict("This vendor already lists the product.");
+                s.Status="Rejected";
             }
             else
             {
-                if(existingProductId.HasValue) return BadRequest();
-                if(s.Barcode!=null && await db.Products.AnyAsync(p=>p.Ds_Barcode!=null && p.Ds_Barcode.Trim()==s.Barcode,ct))
-                    return Conflict("Barcode exists. Review catalog matches; do not create a duplicate.");
-                if(!confirmDistinct && await ProductCandidates(s).AnyAsync(ct))
-                    return Conflict("Review similar products and confirm that this is a distinct product.");
-                // Inactive by design: legacy storefront exposes all active Products.
-                var product=new Products { Name=s.Name, NameArb=s.NameArb, CategoryId=s.CategoryId,
-                    SubCategoryId=s.SubCategoryId,BrandId=s.BrandId,Ds_Barcode=s.Barcode,ProductsModel=s.Model,
-                    Warranty=s.Warranty,Description=s.Description,DescriptionArb=s.DescriptionArb,
-                    Price=s.Price,CoastPrice=0,Stock=0,CreatedBy=actor,CreatedAt=DateTime.UtcNow,IsActive=false };
-                var images=await db.VendorProductSubmissionImages.AsNoTracking().Where(i=>i.SubmissionId==submissionId)
-                    .OrderBy(i=>i.ImageId).Select(i=>i.ImageData).ToListAsync(ct);
-                product.ProductImages=images.Select((bytes,i)=>new ProductImages {ImageData=bytes,
-                    ContentType=ProductImageProcessor.ContentType,IsPrimary=i==0}).ToList();
-                db.Products.Add(product);
+                if(!await db.Vendors.AnyAsync(v=>v.VendorId==id && v.Status=="Approved",ct) ||
+                    !await db.SubCategories.AnyAsync(c=>c.SubCategoryId==s.SubCategoryId && c.IsActive &&
+                        c.ParentCategoryId==s.CategoryId && c.ParentCategory.IsActive,ct) ||
+                    (s.BrandId.HasValue && !await db.Brand.AnyAsync(b=>b.BrandId==s.BrandId,ct)))
+                    return Conflict("Vendor or catalog master is no longer valid.");
+                if(await db.VendorListings.AnyAsync(l=>l.VendorId==id && l.SellerSku==s.SellerSku,ct))
+                    return Conflict("Seller SKU already exists.");
+                int productId;
+                if(decision=="LinkExisting")
+                {
+                    var selected=await ProductCandidates(s).Where(p=>p.ProductId==existingProductId && p.IsActive &&
+                        p.CategoryId==s.CategoryId && p.SubCategoryId==s.SubCategoryId && p.BrandId==s.BrandId &&
+                        (s.Barcode==null || (p.Ds_Barcode!=null && p.Ds_Barcode.Trim()==s.Barcode)))
+                        .Select(p=>new {p.ProductId}).SingleOrDefaultAsync(ct);
+                    if(selected==null) return Conflict("Select an active matching catalog product.");
+                    productId=selected.ProductId;
+                    if(await db.VendorListings.AnyAsync(l=>l.VendorId==id && l.ProductId==productId,ct))
+                        return Conflict("This vendor already lists the product.");
+                }
+                else
+                {
+                    if(existingProductId.HasValue) return BadRequest();
+                    if(s.Barcode!=null && await db.Products.AnyAsync(p=>p.Ds_Barcode!=null && p.Ds_Barcode.Trim()==s.Barcode,ct))
+                        return Conflict("Barcode exists. Review catalog matches; do not create a duplicate.");
+                    if(!confirmDistinct && await ProductCandidates(s).AnyAsync(ct))
+                        return Conflict("Review similar products and confirm that this is a distinct product.");
+                    // Inactive by design: legacy storefront exposes all active Products.
+                    var product=new Products { Name=s.Name, NameArb=s.NameArb, CategoryId=s.CategoryId,
+                        SubCategoryId=s.SubCategoryId,BrandId=s.BrandId,Ds_Barcode=s.Barcode,ProductsModel=s.Model,
+                        Warranty=s.Warranty,Description=s.Description,DescriptionArb=s.DescriptionArb,
+                        Price=s.Price,CoastPrice=0,Stock=0,CreatedBy=actor,CreatedAt=DateTime.UtcNow,IsActive=false };
+                    var images=await db.VendorProductSubmissionImages.AsNoTracking().Where(i=>i.SubmissionId==submissionId)
+                        .OrderBy(i=>i.ImageId).Select(i=>i.ImageData).ToListAsync(ct);
+                    product.ProductImages=images.Select((bytes,i)=>new ProductImages {ImageData=bytes,
+                        ContentType=ProductImageProcessor.ContentType,IsPrimary=i==0}).ToList();
+                    db.Products.Add(product);
+                    await db.SaveChangesAsync(ct);
+                    productId=product.ProductId;
+                }
+                var listing=new VendorListing {VendorId=id,ProductId=productId,SellerSku=s.SellerSku,
+                    Price=s.Price,Status="Pending",CreatedAtUtc=DateTime.UtcNow};
+                db.VendorListings.Add(listing);
                 await db.SaveChangesAsync(ct);
-                productId=product.ProductId;
+                s.ApprovedProductId=productId; s.ApprovedListingId=listing.VendorListingId; s.Status="Approved";
             }
-            var listing=new VendorListing {VendorId=id,ProductId=productId,SellerSku=s.SellerSku,
-                Price=s.Price,Status="Pending",CreatedAtUtc=DateTime.UtcNow};
-            db.VendorListings.Add(listing);
-            await db.SaveChangesAsync(ct);
-            s.ApprovedProductId=productId; s.ApprovedListingId=listing.VendorListingId; s.Status="Approved";
-        }
-        s.ReviewNote=reviewNote.Trim(); s.ReviewedBy=actor; s.ReviewedAtUtc=DateTime.UtcNow;
-        try
-        {
+            s.ReviewNote=reviewNote.Trim(); s.ReviewedBy=actor; s.ReviewedAtUtc=DateTime.UtcNow;
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
         catch(DbUpdateConcurrencyException) { return Conflict("Submission changed; reload."); }
-        catch(DbUpdateException ex) when(ex.InnerException is SqlException { Number:2601 or 2627 })
-        { return Conflict("A matching record already exists."); }
+        catch(DbUpdateException ex) when(ex.InnerException is SqlException { Number:2601 or 2627 or 1205 })
+        { return Conflict("A concurrent change or matching record exists; reload and retry."); }
+        catch(SqlException ex) when(ex.Number==1205)
+        { return Conflict("Concurrent review; reload and retry."); }
         return RedirectToAction(nameof(ProductSubmissionDetails),new {id,submissionId});
     }
 
