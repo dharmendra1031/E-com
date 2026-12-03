@@ -160,7 +160,7 @@ public class VendorPortalController(EcommerceDbContext db, VendorPortalAccess ac
                 (p.Ds_Barcode != null && p.Ds_Barcode.Contains(search)));
         var rows = await query.OrderBy(p => p.ProductId).Skip((page - 1) * size).Take(size + 1)
             .Select(p => new VendorListingsPage.Row { ProductId = p.ProductId, ProductName = p.Name,
-                ProductNameArb = p.NameArb, CatalogSku = p.SKUId, Barcode = p.Ds_Barcode }).ToListAsync(ct);
+                ProductNameArb = p.NameArb ?? "", CatalogSku = p.SKUId, Barcode = p.Ds_Barcode }).ToListAsync(ct);
         var model = new VendorListingsPage { VendorId = id, Search = search, Page = page,
             Rows = rows.Take(size).ToList(), HasNext = rows.Count > size };
         return partial ? PartialView("_CatalogRegister", model) : View(model);

@@ -78,7 +78,7 @@ namespace EcommerceWebApplication.Models
         public string? Ds_ProdID { get; set; }
 
         public string Name { get; set; }
-        public string NameArb { get; set; }
+        public string? NameArb { get; set; }
         public string? Description { get; set; }
         public string? DescriptionArb { get; set; }
 

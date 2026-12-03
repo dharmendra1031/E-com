@@ -33,7 +33,7 @@ public static class VendorListingQueries
             .Select(l => new VendorListingsPage.Row
             {
                 ListingId = l.VendorListingId, ProductId = l.ProductId, ProductName = l.Product.Name,
-                ProductNameArb = l.Product.NameArb, SellerSku = l.SellerSku, Price = l.Price,
+                ProductNameArb = l.Product.NameArb ?? "", SellerSku = l.SellerSku, Price = l.Price,
                 Status = l.Status, ProductActive = l.Product.IsActive, RowVersion = l.RowVersion
             }).ToListAsync(ct);
         return new VendorListingsPage { VendorId = vendorId, VendorName = name, Search = search, Filter = filter,

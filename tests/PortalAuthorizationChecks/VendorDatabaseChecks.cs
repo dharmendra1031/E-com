@@ -57,6 +57,12 @@ internal static class VendorDatabaseChecks
         Check(await Portal(1,"Cookies").Inventory(b,null,1,ct) is NotFoundResult,
             "Default cookie identity accepted by vendor controller.");
 
+        // Legacy fixture has nullable Arabic names. Exercise the real listing projection.
+        var listingPage = await VendorListingQueries.ReadPageAsync(db,b,"CI",null,1,true,false,ct);
+        Check(listingPage.Rows.Count > 0 && listingPage.Rows.All(x => !string.IsNullOrEmpty(x.ProductName)) &&
+            listingPage.Rows.Any(x => x.ProductNameArb == ""), "Nullable Arabic product name regression.");
+        Check(await owner.Listings(a,null,1,ct) is NotFoundResult, "Cross-vendor listings accepted.");
+        Console.WriteLine("Vendor listing legacy Arabic-name regression passed.");
         var inventory = (await owner.Inventory(b,null,1,ct) as ViewResult)?.Model as MarketplaceStockRegister;
         Check(inventory is { Rows.Count: > 0 } && inventory.Rows.All(x => x.VendorId == b),
             "Scoped inventory query failed.");
