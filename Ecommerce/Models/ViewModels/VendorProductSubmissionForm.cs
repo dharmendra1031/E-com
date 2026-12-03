@@ -25,3 +25,12 @@ public record VendorProductSubmissionRow(long SubmissionId,string Name,string Na
 public record VendorProductSubmissionsPage(int VendorId,int Page,bool HasNext,List<VendorProductSubmissionRow> Rows);
 
 public record VendorProductCandidate(int ProductId,string Name,string? Barcode,string? Model,bool IsActive);
+
+public class VendorSubmissionOpeningStockInfo
+{
+    public string ListingStatus { get; set; } = "";
+    public long? OnHandQuantity { get; set; }
+    public long? ReservedQuantity { get; set; }
+    public long? PostedQuantity { get; set; }
+    public string? CountReference { get; set; }
+}

@@ -10,7 +10,7 @@
 <p><strong>@Model.Name / @Model.NameArb</strong> — @Model.Status</p>
 <p>SKU: @Model.SellerSku | @T("Barcode","الباركود"): @Model.Barcode | @T("Model","الموديل"): @Model.Model</p>
 <p>@T("Category / Subcategory / Brand IDs","معرفات الفئة والفئة الفرعية والعلامة"): @Model.CategoryId / @Model.SubCategoryId / @Model.BrandId</p>
-<p>KD @Model.Price.ToString("F3") | @T("Requested stock (not posted)","المخزون المطلوب (غير مرحل)"): @Model.OpeningStock | @T("Warranty","الضمان"): @Model.Warranty</p>
+<p>KD @Model.Price.ToString("F3") | @T("Requested opening stock","المخزون الافتتاحي المطلوب"): @Model.OpeningStock | @T("Warranty","الضمان"): @Model.Warranty</p>
 <p>@Model.Description</p><p dir="rtl">@Model.DescriptionArb</p>
 <div class="row">
 @foreach(var img in images){<div class="col-xs-6 col-md-3"><img src="@Url.Action("ProductSubmissionImage",new {id=Model.VendorId,submissionId=Model.SubmissionId,imageId=img})" alt="@T("Submitted product image","صورة المنتج")" loading="lazy" class="img-responsive" /></div>}
@@ -31,5 +31,34 @@
 <button class="btn btn-danger" name="decision" value="Reject">@T("Reject","رفض")</button>
 </form>
 }else{<p>@Model.ReviewNote — @Model.ReviewedAtUtc</p><p>@T("Catalog / Listing","الكتالوج / العرض"): @Model.ApprovedProductId / @Model.ApprovedListingId</p>}
+@if (ViewBag.OpeningStockInfo is EcommerceWebApplication.Models.ViewModels.VendorSubmissionOpeningStockInfo opening)
+{
+    <h4>@T("Opening stock","المخزون الافتتاحي")</h4>
+    @if(opening.PostedQuantity.HasValue)
+    {
+        <p>@T("Posted opening quantity","الكمية الافتتاحية المرحلة"): @opening.PostedQuantity | @T("Current on hand","المخزون الحالي"): @opening.OnHandQuantity | @T("Count reference","مرجع الجرد"): @opening.CountReference</p>
+    }
+    else if(opening.OnHandQuantity.HasValue)
+    {
+        <p>@T("Existing stock requires reconciliation; opening posting is blocked.","المخزون الموجود يتطلب التسوية؛ ترحيل المخزون الافتتاحي محظور.")</p>
+    }
+    else if(Model.OpeningStock>0 && opening.ListingStatus=="Pending")
+    {
+        <form asp-action="PostSubmissionOpeningStock" method="post">
+            <input type="hidden" name="id" value="@Model.VendorId" /><input type="hidden" name="submissionId" value="@Model.SubmissionId" />
+            <input type="hidden" name="version" value="@Convert.ToBase64String(Model.RowVersion)" />
+            <label for="quantity">@T("Confirm physically counted quantity","تأكيد كمية الجرد الفعلي")</label>
+            <input id="quantity" name="quantity" type="number" min="1" max="1000000000" step="1" required class="form-control" />
+            <label for="countReference">@T("Physical count reference","مرجع الجرد الفعلي")</label>
+            <input id="countReference" name="countReference" maxlength="200" required class="form-control" />
+            <p>@T("Count must match the submitted opening quantity. This does not publish the product.","يجب أن تطابق الكمية الطلب. لا يؤدي ذلك إلى نشر المنتج.")</p>
+            <button type="submit" class="btn btn-primary">@T("Post opening stock","ترحيل المخزون الافتتاحي")</button>
+        </form>
+    }
+    else if(Model.OpeningStock==0)
+    {
+        <p>@T("Zero requested opening stock; no movement is needed.","المخزون الافتتاحي المطلوب صفر؛ لا حاجة إلى حركة.")</p>
+    }
+}
 <a asp-action="ProductSubmissionReview" asp-route-id="@Model.VendorId" class="btn btn-default">@T("Back","رجوع")</a>
 </div>

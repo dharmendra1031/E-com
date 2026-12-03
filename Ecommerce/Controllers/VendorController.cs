@@ -516,7 +516,40 @@ public class VendorController(EcommerceDbContext db, IConfiguration configuratio
             .OrderBy(i=>i.ImageId).Select(i=>i.ImageId).ToListAsync(ct);
         ViewBag.Candidates = await ProductCandidates(row).OrderBy(p=>p.ProductId).Take(50)
             .Select(p=>new VendorProductCandidate(p.ProductId,p.Name,p.Ds_Barcode,p.ProductsModel,p.IsActive)).ToListAsync(ct);
+        if (configuration.GetValue("Marketplace:VendorInventoryEnabled",false) && row.Status=="Approved" && row.ApprovedListingId is int listingId)
+        {
+            ViewBag.OpeningStockInfo=await db.Database.SqlQuery<VendorSubmissionOpeningStockInfo>($"""
+                SELECT l.Status AS ListingStatus, b.OnHandQuantity, b.ReservedQuantity,
+                    t.OnHandDelta AS PostedQuantity,t.Reason AS CountReference
+                FROM dbo.VendorListings l
+                LEFT JOIN dbo.InventoryBalances b ON b.VendorListingId=l.VendorListingId
+                LEFT JOIN dbo.InventoryTransactions t ON t.VendorListingId=l.VendorListingId
+                    AND t.SourceType='OpeningStock' AND t.SourceId=l.VendorId AND t.SourceLineId=l.VendorListingId
+                WHERE l.VendorListingId={listingId} AND l.VendorId={id} AND l.ProductId={row.ApprovedProductId}
+                """).SingleOrDefaultAsync(ct);
+        }
         return View(row);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> PostSubmissionOpeningStock(int id,long submissionId,string version,
+        int quantity,string? countReference,CancellationToken ct)
+    {
+        if(!ProductSubmissionReviewEnabled || !configuration.GetValue("Marketplace:VendorInventoryEnabled",false)) return NotFound();
+        if(!int.TryParse(User.FindFirstValue("UserId"),out var actor) ||
+            !VendorListingQueries.TryVersion(version,out var expected) || quantity is <1 or >1000000000 ||
+            string.IsNullOrWhiteSpace(countReference) || countReference.Trim().Length>200) return BadRequest();
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.PostVendorSubmissionOpeningStock @VendorId={id}, @SubmissionId={submissionId},
+                    @ActorId={actor}, @ExpectedVersion={expected}, @Quantity={quantity}, @CountReference={countReference.Trim()}
+                """,ct);
+        }
+        catch(SqlException ex) when(ex.Number is 52920 or 52921) { return NotFound(); }
+        catch(SqlException ex) when(ex.Number is 52922 or 52923 or 52924 or 52925 or 1205)
+        { return Conflict("Opening stock not changed. Review submission, confirmed count and existing ledger; reload and retry."); }
+        return RedirectToAction(nameof(ProductSubmissionDetails),new {id,submissionId});
     }
 
     [HttpGet]
