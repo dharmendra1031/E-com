@@ -162,8 +162,122 @@ public class VendorPortalController(EcommerceDbContext db, VendorPortalAccess ac
             .Select(p => new VendorListingsPage.Row { ProductId = p.ProductId, ProductName = p.Name,
                 ProductNameArb = p.NameArb ?? "", CatalogSku = p.SKUId, Barcode = p.Ds_Barcode }).ToListAsync(ct);
         var model = new VendorListingsPage { VendorId = id, Search = search, Page = page,
-            Rows = rows.Take(size).ToList(), HasNext = rows.Count > size };
+            Rows = rows.Take(size).ToList(), HasNext = rows.Count > size,
+            CanSubmitNewProduct = await CanSubmitProductAsync(id, userId, ct) };
         return partial ? PartialView("_CatalogRegister", model) : View(model);
+    }
+
+    // Intentionally disabled until the additive schema and complete approval workflow are deployed.
+    private bool ProductSubmissionsEnabled => configuration.GetValue("Marketplace:VendorProductSubmissionsEnabled", false);
+    private async Task<bool> CanSubmitProductAsync(int vendorId, int userId, CancellationToken ct) =>
+        ProductSubmissionsEnabled &&
+        await access.CanAsync(vendorId, userId, VendorPermissionPages.Listings, ct, create: true) &&
+        await access.Memberships(userId).AnyAsync(m => m.VendorId == vendorId &&
+            (m.User.Role!.RoleName == VendorRoles.Owner || m.User.Role.RoleName == VendorRoles.Manager), ct);
+
+    private async Task LoadSubmissionOptionsAsync(CancellationToken ct)
+    {
+        var ar = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
+        ViewBag.Categories = await db.Categories.AsNoTracking().Where(c => c.IsActive)
+            .OrderBy(c => c.CName).Select(c => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem(
+                ar ? c.CNameArb ?? c.CName : c.CName, c.CategoryId.ToString())).ToListAsync(ct);
+        ViewBag.SubCategories = await db.SubCategories.AsNoTracking().Where(c => c.IsActive && c.ParentCategory.IsActive)
+            .OrderBy(c => c.SCName).Select(c => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem(
+                ar ? c.SCNameArb ?? c.SCName : c.SCName, c.SubCategoryId.ToString())).ToListAsync(ct);
+        ViewBag.Brands = await db.Brand.AsNoTracking().OrderBy(b => b.BrandNameAEn)
+            .Select(b => new Microsoft.AspNetCore.Mvc.Rendering.SelectListItem(
+                ar ? b.BrandNameAr ?? b.BrandNameAEn : b.BrandNameAEn, b.BrandId.ToString())).ToListAsync(ct);
+    }
+
+    [HttpGet("store/{id:int}/new-product")]
+    public async Task<IActionResult> NewProduct(int id, CancellationToken ct)
+    {
+        if (!VendorPortalAuth.TryGetUserId(User, out var actor) || !await CanSubmitProductAsync(id, actor, ct))
+            return NotFound();
+        await LoadSubmissionOptionsAsync(ct);
+        return View(new VendorProductSubmissionForm { VendorId = id, RequestId = Guid.NewGuid() });
+    }
+
+    [HttpPost("store/{id:int}/new-product")]
+    public async Task<IActionResult> NewProduct(int id, VendorProductSubmissionForm form, CancellationToken ct)
+    {
+        if (id != form.VendorId || !VendorPortalAuth.TryGetUserId(User, out var actor) ||
+            !await CanSubmitProductAsync(id, actor, ct)) return NotFound();
+
+        async Task<IActionResult> Invalid(string? error = null)
+        {
+            if (error != null) ModelState.AddModelError("", error);
+            await LoadSubmissionOptionsAsync(ct);
+            return View(form);
+        }
+
+        if (form.RequestId == Guid.Empty || string.IsNullOrWhiteSpace(form.Name) ||
+            string.IsNullOrWhiteSpace(form.NameArb) || string.IsNullOrWhiteSpace(form.SellerSku) ||
+            decimal.Round(form.Price,3) != form.Price)
+            ModelState.AddModelError("", "Product names, seller SKU, request identity and a valid three-decimal price are required.");
+        if (!ModelState.IsValid) return await Invalid();
+        if (await db.VendorProductSubmissions.AnyAsync(s => s.VendorId == id && s.RequestId == form.RequestId, ct))
+            return RedirectToAction(nameof(ProductSubmissions), new { id });
+
+        List<byte[]> images;
+        try { images = await ProductImageProcessor.ProcessAsync(form.Images, ct); }
+        catch (ProductImageValidationException ex) { return await Invalid(ex.Message); }
+
+        var barcode = string.IsNullOrWhiteSpace(form.Barcode) ? null : form.Barcode.Trim();
+        var sku = form.SellerSku.Trim();
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        if (!await CanSubmitProductAsync(id, actor, ct)) return NotFound();
+        if (await db.VendorProductSubmissions.AnyAsync(s => s.VendorId == id && s.RequestId == form.RequestId, ct))
+            return RedirectToAction(nameof(ProductSubmissions), new { id });
+        if (!await db.SubCategories.AnyAsync(c => c.SubCategoryId == form.SubCategoryId && c.IsActive &&
+            c.ParentCategoryId == form.CategoryId && c.ParentCategory.IsActive, ct) ||
+            (form.BrandId.HasValue && !await db.Brand.AnyAsync(b => b.BrandId == form.BrandId, ct)))
+            return await Invalid("Select a valid category, subcategory and brand.");
+        if (barcode != null && await db.Products.AnyAsync(p => p.Ds_Barcode != null && p.Ds_Barcode.Trim() == barcode, ct))
+            return await Invalid("This barcode already exists. Use the existing catalog product or contact the administrator.");
+        if (await db.VendorListings.AnyAsync(l => l.VendorId == id && l.SellerSku == sku, ct) ||
+            await db.VendorProductSubmissions.AnyAsync(s => s.VendorId == id && s.Status == "Pending" &&
+                (s.SellerSku == sku || (barcode != null && s.Barcode == barcode)), ct))
+            return await Invalid("A listing or pending submission already uses this SKU or barcode.");
+
+        var submission = new VendorProductSubmission
+        {
+            VendorId = id, CreatedBy = actor, RequestId = form.RequestId,
+            Name = form.Name.Trim(), NameArb = form.NameArb.Trim(), CategoryId = form.CategoryId,
+            SubCategoryId = form.SubCategoryId, BrandId = form.BrandId, Barcode = barcode,
+            SellerSku = sku, Model = form.Model?.Trim(), Warranty = form.Warranty?.Trim(),
+            Description = form.Description?.Trim(), DescriptionArb = form.DescriptionArb?.Trim(),
+            Price = form.Price, OpeningStock = form.OpeningStock, CreatedAtUtc = DateTime.UtcNow,
+            Images = images.Select(bytes => new VendorProductSubmissionImage { ImageData = bytes }).ToList()
+        };
+        db.VendorProductSubmissions.Add(submission);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+        {
+            await transaction.RollbackAsync(ct);
+            db.ChangeTracker.Clear();
+            if (await db.VendorProductSubmissions.AnyAsync(s => s.VendorId == id && s.RequestId == form.RequestId, ct))
+                return RedirectToAction(nameof(ProductSubmissions), new { id });
+            return await Invalid("A matching submission already exists.");
+        }
+        return RedirectToAction(nameof(ProductSubmissions), new { id });
+    }
+
+    [HttpGet("store/{id:int}/product-submissions")]
+    public async Task<IActionResult> ProductSubmissions(int id, CancellationToken ct, int page = 1)
+    {
+        if (!VendorPortalAuth.TryGetUserId(User, out var actor) || !await CanSubmitProductAsync(id, actor, ct))
+            return NotFound();
+        page = Math.Clamp(page, 1, 100000);
+        var rows = await db.VendorProductSubmissions.AsNoTracking().Where(s => s.VendorId == id)
+            .OrderByDescending(s => s.SubmissionId).Skip((page-1)*25).Take(26)
+            .Select(s => new VendorProductSubmissionRow(s.SubmissionId,s.Name,s.NameArb,s.SellerSku,s.Price,s.Status,s.CreatedAtUtc))
+            .ToListAsync(ct);
+        return View(new VendorProductSubmissionsPage(id,page,rows.Count>25,rows.Take(25).ToList()));
     }
 
     [HttpGet("store/{id:int}/listing")]

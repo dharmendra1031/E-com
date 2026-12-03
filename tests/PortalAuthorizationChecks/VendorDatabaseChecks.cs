@@ -46,6 +46,8 @@ internal static class VendorDatabaseChecks
         }
         var ct = CancellationToken.None;
         var owner = Portal(1);
+        Check(await owner.NewProduct(b,ct) is NotFoundResult && await owner.ProductSubmissions(b,ct) is NotFoundResult,
+            "New product submission enabled without explicit release flag.");
         Check(await access.CanAsync(b,1,VendorPermissionPages.Finance,ct) &&
             !await access.CanAsync(a,1,VendorPermissionPages.Finance,ct), "Owner membership boundary failed.");
         Check(await owner.Inventory(a,null,1,ct) is NotFoundResult &&

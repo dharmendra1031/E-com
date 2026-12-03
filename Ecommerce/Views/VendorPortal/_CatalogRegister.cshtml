@@ -6,6 +6,13 @@
 }
 
 <div class="seller-section-heading"><h2>@T("Catalog","الكتالوج")</h2><a asp-action="Listings" asp-route-id="@Model.VendorId" class="btn btn-default">@T("Back to listings","العودة إلى العروض")</a></div>
+@if (Model.CanSubmitNewProduct)
+{
+    <div class="seller-actions">
+        <a asp-action="NewProduct" asp-route-id="@Model.VendorId" class="btn btn-primary">@T("Create new product","إنشاء منتج جديد")</a>
+        <a asp-action="ProductSubmissions" asp-route-id="@Model.VendorId" class="btn btn-default">@T("My submissions","طلباتي")</a>
+    </div>
+}
 <form asp-action="Catalog" asp-route-id="@Model.VendorId" method="get" class="seller-filters" data-seller-filter><div class="form-group">
     <label for="search">@T("Search name, SKU or barcode","بحث بالاسم أو الرمز أو الباركود")</label>
     <input id="search" name="search" value="@Model.Search" class="form-control" />

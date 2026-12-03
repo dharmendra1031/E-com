@@ -8,6 +8,7 @@ public class VendorListingsPage
     public string VendorName { get; set; } = "";
     public bool CanEdit { get; set; }
     public bool CanCreate { get; set; }
+    public bool CanSubmitNewProduct { get; set; }
     public bool CanViewStock { get; set; }
     public bool IsAdmin { get; set; }
     public string? Search { get; set; }

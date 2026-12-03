@@ -1,0 +1,23 @@
+@model EcommerceWebApplication.Models.ViewModels.VendorProductSubmissionsPage
+@{
+    Layout = "_VendorPortalLayout";
+    var ar = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
+    string T(string en,string arabic) => ar ? arabic : en;
+    ViewData["Title"] = T("My product submissions","طلبات المنتجات");
+}
+<section class="seller-panel">
+<div class="seller-section-heading"><h2>@ViewData["Title"]</h2><a asp-action="NewProduct" asp-route-id="@Model.VendorId" class="btn btn-primary">@T("New product","منتج جديد")</a></div>
+<div class="table-responsive"><table class="table table-hover"><thead><tr><th>#</th><th>@T("Product","المنتج")</th><th>SKU</th><th>@T("Price (KD)","السعر (د.ك)")</th><th>@T("Status","الحالة")</th></tr></thead><tbody>
+@foreach(var row in Model.Rows)
+{
+<tr><td>@row.SubmissionId</td><td>@(ar ? row.NameArb : row.Name)</td><td><bdi>@row.SellerSku</bdi></td><td><bdi>@row.Price.ToString("F3")</bdi></td><td>@(row.Status == "Pending" ? T("Pending","قيد المراجعة") : row.Status)</td></tr>
+}
+@if(Model.Rows.Count==0){<tr><td colspan="5">@T("No submissions yet","لا توجد طلبات")</td></tr>}
+</tbody></table></div>
+<nav class="seller-pagination">
+@if(Model.Page>1){<a asp-action="ProductSubmissions" asp-route-id="@Model.VendorId" asp-route-page="@(Model.Page-1)" class="btn btn-default">@T("Previous","السابق")</a>}
+<span>@Model.Page</span>
+@if(Model.HasNext){<a asp-action="ProductSubmissions" asp-route-id="@Model.VendorId" asp-route-page="@(Model.Page+1)" class="btn btn-default">@T("Next","التالي")</a>}
+</nav>
+<a asp-action="Catalog" asp-route-id="@Model.VendorId" class="btn btn-default">@T("Back to catalog","العودة إلى الكتالوج")</a>
+</section>

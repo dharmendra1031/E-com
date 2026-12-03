@@ -24,6 +24,8 @@ namespace EcommerceWebApplication.Data
         public DbSet<Vendor> Vendors { get; set; }
         public DbSet<VendorUser> VendorUsers { get; set; }
         public DbSet<VendorListing> VendorListings { get; set; }
+        public DbSet<VendorProductSubmission> VendorProductSubmissions { get; set; }
+        public DbSet<VendorProductSubmissionImage> VendorProductSubmissionImages { get; set; }
         public DbSet<Customers> Customers { get; set; }
 
         //public DbSet<Driver> Drivers { get; set; }
@@ -87,6 +89,8 @@ namespace EcommerceWebApplication.Data
             modelBuilder.Entity<OrderItemmodel>().HasQueryFilter(o => o.VendorOrderId == null);
             modelBuilder.Entity<RolePermission>().HasIndex(x => new { x.RoleId, x.PageId }).IsUnique();
             modelBuilder.Entity<PageMaster>().HasIndex(x => x.PageCode).IsUnique().HasFilter("[PageCode] IS NOT NULL");
+            modelBuilder.Entity<VendorProductSubmission>()
+                .HasMany(s => s.Images).WithOne(i => i.Submission).HasForeignKey(i => i.SubmissionId);
             modelBuilder.Entity<VendorListing>(entity =>
             {
                 entity.HasOne(x => x.Vendor).WithMany().HasForeignKey(x => x.VendorId).OnDelete(DeleteBehavior.Restrict);

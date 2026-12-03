@@ -1,0 +1,34 @@
+@model EcommerceWebApplication.Models.ViewModels.VendorProductSubmissionForm
+@{
+    Layout = "_VendorPortalLayout";
+    var ar = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
+    string T(string en,string arabic) => ar ? arabic : en;
+    ViewData["Title"] = T("New product submission","طلب منتج جديد");
+}
+<section class="seller-panel seller-editor">
+<h2>@ViewData["Title"]</h2>
+<p>@T("Products are not published until approved. Opening stock is only a request, not posted stock.","لا يتم نشر المنتجات قبل اعتمادها. المخزون الافتتاحي طلب وليس مخزونًا مرحلاً.")</p>
+<form asp-action="NewProduct" asp-route-id="@Model.VendorId" method="post" enctype="multipart/form-data">
+<input asp-for="VendorId" type="hidden" /><input asp-for="RequestId" type="hidden" />
+<div asp-validation-summary="All" class="text-danger"></div>
+<div class="row">
+<div class="col-md-6 form-group"><label asp-for="Name">@T("English name","الاسم بالإنجليزية")</label><input asp-for="Name" class="form-control" dir="ltr" required maxlength="200" /></div>
+<div class="col-md-6 form-group"><label asp-for="NameArb">@T("Arabic name","الاسم بالعربية")</label><input asp-for="NameArb" class="form-control" dir="rtl" required maxlength="200" /></div>
+<div class="col-md-4 form-group"><label asp-for="CategoryId">@T("Category","الفئة")</label><select asp-for="CategoryId" asp-items="ViewBag.Categories" class="form-control" required><option value="">@T("Select","اختر")</option></select></div>
+<div class="col-md-4 form-group"><label asp-for="SubCategoryId">@T("Subcategory","الفئة الفرعية")</label><select asp-for="SubCategoryId" asp-items="ViewBag.SubCategories" class="form-control" required><option value="">@T("Select","اختر")</option></select></div>
+<div class="col-md-4 form-group"><label asp-for="BrandId">@T("Brand","العلامة التجارية")</label><select asp-for="BrandId" asp-items="ViewBag.Brands" class="form-control"><option value="">@T("Optional","اختياري")</option></select></div>
+<div class="col-md-4 form-group"><label asp-for="Barcode">@T("Barcode","الباركود")</label><input asp-for="Barcode" maxlength="20" class="form-control" dir="ltr" /></div>
+<div class="col-md-4 form-group"><label asp-for="SellerSku">SKU</label><input asp-for="SellerSku" maxlength="100" required class="form-control" dir="ltr" /></div>
+<div class="col-md-4 form-group"><label asp-for="Model">@T("Model","الموديل")</label><input asp-for="Model" maxlength="100" class="form-control" /></div>
+<div class="col-md-4 form-group"><label asp-for="Price">@T("Selling price (KD)","سعر البيع (د.ك)")</label><input asp-for="Price" type="number" min="0" step="0.001" class="form-control" required /></div>
+<div class="col-md-4 form-group"><label asp-for="OpeningStock">@T("Requested opening stock","المخزون الافتتاحي المطلوب")</label><input asp-for="OpeningStock" type="number" min="0" step="1" class="form-control" required /></div>
+<div class="col-md-4 form-group"><label asp-for="Warranty">@T("Warranty","الضمان")</label><input asp-for="Warranty" maxlength="200" class="form-control" /></div>
+<div class="col-md-6 form-group"><label asp-for="Description">@T("Description (EN)","الوصف بالإنجليزية")</label><textarea asp-for="Description" maxlength="4000" dir="ltr" class="form-control" rows="3"></textarea></div>
+<div class="col-md-6 form-group"><label asp-for="DescriptionArb">@T("Description (AR)","الوصف بالعربية")</label><textarea asp-for="DescriptionArb" maxlength="4000" dir="rtl" class="form-control" rows="3"></textarea></div>
+</div>
+<div class="form-group"><label for="Images">@T("Images","الصور")</label><input type="file" name="Images" id="Images" multiple accept=".jpg,.jpeg,.png,.webp,.bmp" class="form-control" />
+<small>@T("10 files, 10 MiB per image, 25 MiB total. Images are automatically optimized.","10 ملفات، 10 ميغابايت للصورة، 25 ميغابايت إجمالاً. يتم تحسين الصور تلقائيًا.")</small></div>
+<button class="btn btn-primary" type="submit">@T("Submit for approval","إرسال للاعتماد")</button>
+<a asp-action="Catalog" asp-route-id="@Model.VendorId" class="btn btn-default">@T("Cancel","إلغاء")</a>
+</form>
+</section>

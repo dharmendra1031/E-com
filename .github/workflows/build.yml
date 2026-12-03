@@ -76,6 +76,7 @@ jobs:
           docker exec -w /tmp/marketplace inventory-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -I -d MarketplaceMigrationTest -i test-refund-review.sql
           docker exec -w /tmp/marketplace inventory-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -I -d MarketplaceMigrationTest -i test-first-party-listings.sql
           docker exec -w /tmp/marketplace inventory-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -I -d MarketplaceMigrationTest -i test-opening-stock.sql
+          docker exec -w /tmp/marketplace inventory-ci /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$password" -C -b -I -d MarketplaceMigrationTest -i test-vendor-product-submissions.sql
           export MARKETPLACE_TEST_CONNECTION="Server=127.0.0.1,1433;Database=MarketplaceMigrationTest;User Id=sa;Password=$password;Encrypt=True;TrustServerCertificate=True"
           export MARKETPLACE_HTTP_TEST_PASSWORD="$(openssl rand -hex 24)"
           export MARKETPLACE_HTTP_TEST_IDS="$RUNNER_TEMP/vendor-http-ids.json"
