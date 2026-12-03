@@ -531,7 +531,34 @@ public class VendorController(EcommerceDbContext db, IConfiguration configuratio
                 WHERE l.VendorListingId={listingId} AND l.VendorId={id} AND l.ProductId={row.ApprovedProductId}
                 """).SingleOrDefaultAsync(ct);
         }
+        ViewBag.PublicationPreviewEnabled = ProductSubmissionPublicationPreviewEnabled(
+            HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>());
         return View(row);
+    }
+
+    private bool ProductSubmissionPublicationPreviewEnabled(IWebHostEnvironment environment) =>
+        ProductSubmissionReviewEnabled && configuration.GetValue("Marketplace:VendorInventoryEnabled",false) &&
+        configuration.GetValue("Marketplace:VendorSubmissionPublicationPreviewEnabled",false) &&
+        MarketplacePaymentReconciliation.SandboxEnabled(configuration,environment);
+
+    [HttpPost]
+    public async Task<IActionResult> PublishSubmissionPreview(int id,long submissionId,string version,
+        bool confirmed,[FromServices] IWebHostEnvironment environment,CancellationToken ct)
+    {
+        if (!ProductSubmissionPublicationPreviewEnabled(environment)) return NotFound();
+        if (!confirmed || !int.TryParse(User.FindFirstValue("UserId"),out var actor) ||
+            !VendorListingQueries.TryVersion(version,out var expected)) return BadRequest();
+        try
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                EXEC dbo.PublishVendorSubmissionPreview @VendorId={id}, @SubmissionId={submissionId},
+                    @ActorId={actor}, @ExpectedVersion={expected}
+                """,ct);
+        }
+        catch(SqlException ex) when(ex.Number is 52950 or 52951) { return NotFound(); }
+        catch(SqlException ex) when(ex.Number is 52952 or 52953 or 52954 or 1205)
+        { return Conflict("Publication not completed. Verify approved listing, opening ledger and current stock; reload."); }
+        return RedirectToAction(nameof(ProductSubmissionDetails),new {id,submissionId});
     }
 
     [HttpPost]

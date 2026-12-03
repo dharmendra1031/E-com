@@ -1,6 +1,8 @@
 :ON ERROR EXIT
 :r 20-vendor-submission-opening-stock.sql
 :r 20-vendor-submission-opening-stock.sql
+:r 21-vendor-submission-publication-preview.sql
+:r 21-vendor-submission-publication-preview.sql
 IF DB_NAME()<>N'MarketplaceMigrationTest' THROW 52930,'Disposable database required.',1;
 DECLARE @vendor int=(SELECT VendorId FROM dbo.Vendors WHERE VendorCode=N'B'),
         @other int=(SELECT VendorId FROM dbo.Vendors WHERE VendorCode=N'A'),
@@ -35,6 +37,13 @@ BEGIN CATCH
 END CATCH;
 IF EXISTS(SELECT 1 FROM dbo.InventoryBalances WHERE VendorListingId=@listing)
     THROW 52934,'Rejected attempt changed stock.',1;
+BEGIN TRY
+    EXEC dbo.PublishVendorSubmissionPreview @vendor,@submission,3,@version;
+    THROW 52955,'Publication without opening stock accepted.',1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>52954 THROW;
+END CATCH;
 EXEC dbo.PostVendorSubmissionOpeningStock @vendor,@submission,3,@version,5,N'CI physical count';
 EXEC dbo.PostVendorSubmissionOpeningStock @vendor,@submission,3,@version,5,N'CI physical count';
 BEGIN TRY
@@ -120,6 +129,34 @@ IF EXISTS(SELECT 1 FROM dbo.Orders WHERE OrderId=@order)
     OR EXISTS(SELECT 1 FROM dbo.MarketplaceAvailableOffers WHERE ProductId=@product)
     THROW 52941,'Oversell rollback or visibility failed.',1;
 PRINT 'Vendor submission checkout: two sellers, quote, unpaid split order, reservation, oversell rejection and rollback passed.';
+-- Exercise the actual gated publication procedure separately from rollback checkout fixtures.
+BEGIN TRY
+    EXEC dbo.PublishVendorSubmissionPreview @other,@submission,3,@version;
+    THROW 52956,'Cross-vendor publication accepted.',1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>52951 THROW;
+END CATCH;
+BEGIN TRY
+    EXEC dbo.PublishVendorSubmissionPreview @vendor,@submission,2,@version;
+    THROW 52957,'Non-admin publication accepted.',1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>52950 THROW;
+END CATCH;
+EXEC dbo.PublishVendorSubmissionPreview @vendor,@submission,3,@version;
+BEGIN TRY
+    EXEC dbo.PublishVendorSubmissionPreview @vendor,@submission,3,@version;
+    THROW 52958,'Duplicate publication accepted.',1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER()<>52952 THROW;
+END CATCH;
+IF NOT EXISTS(SELECT 1 FROM dbo.MarketplaceAvailableOffers WHERE ListingId=@listing AND AvailableQuantity=5 AND Price=1.250)
+    OR NOT EXISTS(SELECT 1 FROM dbo.VendorProductSubmissions WHERE SubmissionId=@submission AND PublishedBy=3 AND PublishedAtUtc IS NOT NULL)
+    OR (SELECT COUNT(*) FROM dbo.InventoryTransactions WHERE VendorListingId=@listing)<>1
+    THROW 52959,'Publication availability, audit or stock invariant failed.',1;
+PRINT 'Vendor submission preview publication: stock prerequisite, authorization, stale retry, offer and audit passed.';
 DELETE dbo.InventoryTransactions WHERE VendorListingId=@listing;
 DELETE dbo.InventoryBalances WHERE VendorListingId=@listing;
 DELETE dbo.VendorProductSubmissions WHERE SubmissionId=@submission;

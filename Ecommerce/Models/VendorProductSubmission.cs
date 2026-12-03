@@ -30,6 +30,8 @@ public class VendorProductSubmission
     [MaxLength(500)] public string? ReviewNote { get; set; }
     public int? ApprovedProductId { get; set; }
     public int? ApprovedListingId { get; set; }
+    public int? PublishedBy { get; set; }
+    public DateTime? PublishedAtUtc { get; set; }
     [Timestamp] public byte[] RowVersion { get; set; } = null!;
     public List<VendorProductSubmissionImage> Images { get; set; } = [];
 }

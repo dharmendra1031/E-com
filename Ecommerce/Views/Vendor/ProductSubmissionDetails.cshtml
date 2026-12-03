@@ -60,5 +60,23 @@
         <p>@T("Zero requested opening stock; no movement is needed.","المخزون الافتتاحي المطلوب صفر؛ لا حاجة إلى حركة.")</p>
     }
 }
+@if(Model.PublishedAtUtc.HasValue)
+{
+    <p>@T("Preview published at (UTC)","وقت نشر المعاينة"): @Model.PublishedAtUtc | @T("Admin ID","معرف المسؤول"): @Model.PublishedBy</p>
+}
+else if(ViewBag.PublicationPreviewEnabled == true &&
+    ViewBag.OpeningStockInfo is EcommerceWebApplication.Models.ViewModels.VendorSubmissionOpeningStockInfo ready &&
+    ready.ListingStatus == "Pending" && Model.OpeningStock > 0 &&
+    ready.PostedQuantity == Model.OpeningStock && ready.OnHandQuantity == Model.OpeningStock &&
+    ready.ReservedQuantity == 0)
+{
+    <form asp-action="PublishSubmissionPreview" method="post">
+        <input type="hidden" name="id" value="@Model.VendorId" />
+        <input type="hidden" name="submissionId" value="@Model.SubmissionId" />
+        <input type="hidden" name="version" value="@Convert.ToBase64String(Model.RowVersion)" />
+        <label><input type="checkbox" name="confirmed" value="true" required /> @T("Confirm development-only publication for sandbox checkout testing","تأكيد النشر في بيئة التطوير لاختبار الدفع التجريبي")</label>
+        <button type="submit" class="btn btn-primary">@T("Publish for testing","نشر للاختبار")</button>
+    </form>
+}
 <a asp-action="ProductSubmissionReview" asp-route-id="@Model.VendorId" class="btn btn-default">@T("Back","رجوع")</a>
 </div>
