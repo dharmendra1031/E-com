@@ -275,7 +275,7 @@ public class VendorPortalController(EcommerceDbContext db, VendorPortalAccess ac
         page = Math.Clamp(page, 1, 100000);
         var rows = await db.VendorProductSubmissions.AsNoTracking().Where(s => s.VendorId == id)
             .OrderByDescending(s => s.SubmissionId).Skip((page-1)*25).Take(26)
-            .Select(s => new VendorProductSubmissionRow(s.SubmissionId,s.Name,s.NameArb,s.SellerSku,s.Price,s.Status,s.CreatedAtUtc))
+            .Select(s => new VendorProductSubmissionRow(s.SubmissionId,s.Name,s.NameArb,s.SellerSku,s.Price,s.Status,s.CreatedAtUtc,s.ReviewNote))
             .ToListAsync(ct);
         return View(new VendorProductSubmissionsPage(id,page,rows.Count>25,rows.Take(25).ToList()));
     }

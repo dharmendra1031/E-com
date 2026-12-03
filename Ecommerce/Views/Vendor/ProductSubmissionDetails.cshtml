@@ -1,0 +1,35 @@
+@model VendorProductSubmission
+@{
+    var ar=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+    var candidates=(List<EcommerceWebApplication.Models.ViewModels.VendorProductCandidate>)ViewBag.Candidates;
+    var images=(List<long>)ViewBag.ImageIds;
+}
+<div class="card alert">
+<h3>@T("Review product submission","مراجعة طلب المنتج") #@Model.SubmissionId</h3>
+<p><strong>@Model.Name / @Model.NameArb</strong> — @Model.Status</p>
+<p>SKU: @Model.SellerSku | @T("Barcode","الباركود"): @Model.Barcode | @T("Model","الموديل"): @Model.Model</p>
+<p>@T("Category / Subcategory / Brand IDs","معرفات الفئة والفئة الفرعية والعلامة"): @Model.CategoryId / @Model.SubCategoryId / @Model.BrandId</p>
+<p>KD @Model.Price.ToString("F3") | @T("Requested stock (not posted)","المخزون المطلوب (غير مرحل)"): @Model.OpeningStock | @T("Warranty","الضمان"): @Model.Warranty</p>
+<p>@Model.Description</p><p dir="rtl">@Model.DescriptionArb</p>
+<div class="row">
+@foreach(var img in images){<div class="col-xs-6 col-md-3"><img src="@Url.Action("ProductSubmissionImage",new {id=Model.VendorId,submissionId=Model.SubmissionId,imageId=img})" alt="@T("Submitted product image","صورة المنتج")" loading="lazy" class="img-responsive" /></div>}
+</div>
+@if(Model.Status=="Pending"){
+<h4>@T("Possible catalog matches","مطابقات محتملة في الكتالوج")</h4>
+<form asp-action="ReviewProductSubmission" method="post">
+<input type="hidden" name="id" value="@Model.VendorId" /><input type="hidden" name="submissionId" value="@Model.SubmissionId" /><input type="hidden" name="version" value="@Convert.ToBase64String(Model.RowVersion)" />
+<label for="existingProductId">@T("Existing product (only for link)","منتج موجود (للربط فقط)")</label>
+<select id="existingProductId" name="existingProductId" class="form-control"><option value="">@T("None","لا يوجد")</option>
+@foreach(var p in candidates){if(p.IsActive){<option value="@p.ProductId">#@p.ProductId — @p.Name — @p.Barcode — @p.Model</option>}else{<option disabled>#@p.ProductId — @p.Name (@T("Inactive","غير نشط"))</option>}}
+</select>
+<label><input type="checkbox" name="confirmDistinct" value="true" /> @T("I verified similar products are distinct","تحققت من أن المنتجات المشابهة مختلفة")</label>
+<div class="form-group"><label for="reviewNote">@T("Review note (required)","ملاحظة المراجعة (مطلوبة)")</label><textarea id="reviewNote" name="reviewNote" required maxlength="500" class="form-control"></textarea></div>
+<p>@T("New catalog products stay inactive; listings stay pending. Requested stock is not posted here.","تبقى المنتجات الجديدة غير نشطة والعروض قيد المراجعة. لا يتم ترحيل المخزون هنا.")</p>
+<button class="btn btn-primary" name="decision" value="ApproveNew">@T("Approve new product","اعتماد منتج جديد")</button>
+<button class="btn btn-default" name="decision" value="LinkExisting">@T("Link existing product","ربط منتج موجود")</button>
+<button class="btn btn-danger" name="decision" value="Reject">@T("Reject","رفض")</button>
+</form>
+}else{<p>@Model.ReviewNote — @Model.ReviewedAtUtc</p><p>@T("Catalog / Listing","الكتالوج / العرض"): @Model.ApprovedProductId / @Model.ApprovedListingId</p>}
+<a asp-action="ProductSubmissionReview" asp-route-id="@Model.VendorId" class="btn btn-default">@T("Back","رجوع")</a>
+</div>

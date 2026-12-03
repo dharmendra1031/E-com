@@ -21,5 +21,7 @@ public class VendorProductSubmissionForm
     [Range(0,int.MaxValue)] public int OpeningStock { get; set; }
     public List<IFormFile> Images { get; set; } = [];
 }
-public record VendorProductSubmissionRow(long SubmissionId,string Name,string NameArb,string SellerSku,decimal Price,string Status,DateTime CreatedAtUtc);
+public record VendorProductSubmissionRow(long SubmissionId,string Name,string NameArb,string SellerSku,decimal Price,string Status,DateTime CreatedAtUtc,string? ReviewNote);
 public record VendorProductSubmissionsPage(int VendorId,int Page,bool HasNext,List<VendorProductSubmissionRow> Rows);
+
+public record VendorProductCandidate(int ProductId,string Name,string? Barcode,string? Model,bool IsActive);

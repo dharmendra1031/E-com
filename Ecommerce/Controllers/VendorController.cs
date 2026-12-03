@@ -486,6 +486,131 @@ public class VendorController(EcommerceDbContext db, IConfiguration configuratio
         return RedirectToAction(nameof(Listings), new { id });
     }
 
+    private bool ProductSubmissionReviewEnabled => configuration.GetValue("Marketplace:VendorProductSubmissionsEnabled", false);
+
+    [HttpGet]
+    public async Task<IActionResult> ProductSubmissionReview(int id, CancellationToken ct, int page = 1)
+    {
+        if (!ProductSubmissionReviewEnabled || !await db.Vendors.AnyAsync(v => v.VendorId == id, ct)) return NotFound();
+        page = Math.Clamp(page,1,100000);
+        var rows = await db.VendorProductSubmissions.AsNoTracking().Where(s => s.VendorId == id)
+            .OrderByDescending(s => s.SubmissionId).Skip((page-1)*25).Take(26)
+            .Select(s => new VendorProductSubmissionRow(s.SubmissionId,s.Name,s.NameArb,s.SellerSku,s.Price,s.Status,s.CreatedAtUtc,s.ReviewNote)).ToListAsync(ct);
+        return View(new VendorProductSubmissionsPage(id,page,rows.Count>25,rows.Take(25).ToList()));
+    }
+
+    private IQueryable<Products> ProductCandidates(VendorProductSubmission s) =>
+        db.Products.AsNoTracking().Where(p =>
+            (s.Barcode != null && p.Ds_Barcode != null && p.Ds_Barcode.Trim() == s.Barcode) ||
+            (p.CategoryId == s.CategoryId && p.SubCategoryId == s.SubCategoryId && p.BrandId == s.BrandId &&
+                (p.Name == s.Name || (s.Model != null && s.Model != "" && p.ProductsModel == s.Model))));
+
+    [HttpGet]
+    public async Task<IActionResult> ProductSubmissionDetails(int id, long submissionId, CancellationToken ct)
+    {
+        if (!ProductSubmissionReviewEnabled) return NotFound();
+        var row = await db.VendorProductSubmissions.AsNoTracking()
+            .SingleOrDefaultAsync(s=>s.VendorId==id && s.SubmissionId==submissionId,ct);
+        if (row==null) return NotFound();
+        ViewBag.ImageIds = await db.VendorProductSubmissionImages.AsNoTracking().Where(i=>i.SubmissionId==submissionId)
+            .OrderBy(i=>i.ImageId).Select(i=>i.ImageId).ToListAsync(ct);
+        ViewBag.Candidates = await ProductCandidates(row).OrderBy(p=>p.ProductId).Take(50)
+            .Select(p=>new VendorProductCandidate(p.ProductId,p.Name,p.Ds_Barcode,p.ProductsModel,p.IsActive)).ToListAsync(ct);
+        return View(row);
+    }
+
+    [HttpGet]
+    [ResponseCache(NoStore=true, Location=ResponseCacheLocation.None)]
+    public async Task<IActionResult> ProductSubmissionImage(int id,long submissionId,long imageId,CancellationToken ct)
+    {
+        if (!ProductSubmissionReviewEnabled) return NotFound();
+        var bytes=await db.VendorProductSubmissionImages.AsNoTracking().Where(i=>i.ImageId==imageId &&
+            i.SubmissionId==submissionId && i.Submission.VendorId==id).Select(i=>i.ImageData).SingleOrDefaultAsync(ct);
+        if(bytes==null || bytes.Length<12 || !bytes.AsSpan(0,4).SequenceEqual("RIFF"u8) ||
+            !bytes.AsSpan(8,4).SequenceEqual("WEBP"u8)) return NotFound();
+        Response.Headers["X-Content-Type-Options"]="nosniff";
+        return File(bytes, ProductImageProcessor.ContentType);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> ReviewProductSubmission(int id,long submissionId,string version,string decision,
+        int? existingProductId,string? reviewNote,bool confirmDistinct,CancellationToken ct)
+    {
+        if (!ProductSubmissionReviewEnabled) return NotFound();
+        if (!int.TryParse(User.FindFirstValue("UserId"),out var actor) ||
+            !VendorListingQueries.TryVersion(version,out var expected) ||
+            decision is not ("ApproveNew" or "LinkExisting" or "Reject") ||
+            string.IsNullOrWhiteSpace(reviewNote) || reviewNote.Trim().Length>500) return BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.Serializable,ct);
+        var email=User.FindFirstValue(ClaimTypes.Email);
+        if(!await db.Users.AnyAsync(u=>u.UserId==actor && u.IsActive && u.Email==email &&
+            u.Role!=null && u.Role.IsActive && u.Role.RoleName=="Admin",ct)) return Forbid();
+        var s=await db.VendorProductSubmissions.SingleOrDefaultAsync(x=>x.SubmissionId==submissionId && x.VendorId==id,ct);
+        if(s==null) return NotFound();
+        if(s.Status!="Pending" || !s.RowVersion.SequenceEqual(expected)) return Conflict("Submission changed; reload.");
+        if(decision=="Reject")
+        {
+            s.Status="Rejected";
+        }
+        else
+        {
+            if(!await db.Vendors.AnyAsync(v=>v.VendorId==id && v.Status=="Approved",ct) ||
+                !await db.SubCategories.AnyAsync(c=>c.SubCategoryId==s.SubCategoryId && c.IsActive &&
+                    c.ParentCategoryId==s.CategoryId && c.ParentCategory.IsActive,ct) ||
+                (s.BrandId.HasValue && !await db.Brand.AnyAsync(b=>b.BrandId==s.BrandId,ct)))
+                return Conflict("Vendor or catalog master is no longer valid.");
+            if(await db.VendorListings.AnyAsync(l=>l.VendorId==id && l.SellerSku==s.SellerSku,ct))
+                return Conflict("Seller SKU already exists.");
+            int productId;
+            if(decision=="LinkExisting")
+            {
+                var selected=await ProductCandidates(s).Where(p=>p.ProductId==existingProductId && p.IsActive &&
+                    p.CategoryId==s.CategoryId && p.SubCategoryId==s.SubCategoryId && p.BrandId==s.BrandId &&
+                    (s.Barcode==null || (p.Ds_Barcode!=null && p.Ds_Barcode.Trim()==s.Barcode)))
+                    .Select(p=>new {p.ProductId}).SingleOrDefaultAsync(ct);
+                if(selected==null) return Conflict("Select an active matching catalog product.");
+                productId=selected.ProductId;
+                if(await db.VendorListings.AnyAsync(l=>l.VendorId==id && l.ProductId==productId,ct))
+                    return Conflict("This vendor already lists the product.");
+            }
+            else
+            {
+                if(existingProductId.HasValue) return BadRequest();
+                if(s.Barcode!=null && await db.Products.AnyAsync(p=>p.Ds_Barcode!=null && p.Ds_Barcode.Trim()==s.Barcode,ct))
+                    return Conflict("Barcode exists. Review catalog matches; do not create a duplicate.");
+                if(!confirmDistinct && await ProductCandidates(s).AnyAsync(ct))
+                    return Conflict("Review similar products and confirm that this is a distinct product.");
+                // Inactive by design: legacy storefront exposes all active Products.
+                var product=new Products { Name=s.Name, NameArb=s.NameArb, CategoryId=s.CategoryId,
+                    SubCategoryId=s.SubCategoryId,BrandId=s.BrandId,Ds_Barcode=s.Barcode,ProductsModel=s.Model,
+                    Warranty=s.Warranty,Description=s.Description,DescriptionArb=s.DescriptionArb,
+                    Price=s.Price,CoastPrice=0,Stock=0,CreatedBy=actor,CreatedAt=DateTime.UtcNow,IsActive=false };
+                var images=await db.VendorProductSubmissionImages.AsNoTracking().Where(i=>i.SubmissionId==submissionId)
+                    .OrderBy(i=>i.ImageId).Select(i=>i.ImageData).ToListAsync(ct);
+                product.ProductImages=images.Select((bytes,i)=>new ProductImages {ImageData=bytes,
+                    ContentType=ProductImageProcessor.ContentType,IsPrimary=i==0}).ToList();
+                db.Products.Add(product);
+                await db.SaveChangesAsync(ct);
+                productId=product.ProductId;
+            }
+            var listing=new VendorListing {VendorId=id,ProductId=productId,SellerSku=s.SellerSku,
+                Price=s.Price,Status="Pending",CreatedAtUtc=DateTime.UtcNow};
+            db.VendorListings.Add(listing);
+            await db.SaveChangesAsync(ct);
+            s.ApprovedProductId=productId; s.ApprovedListingId=listing.VendorListingId; s.Status="Approved";
+        }
+        s.ReviewNote=reviewNote.Trim(); s.ReviewedBy=actor; s.ReviewedAtUtc=DateTime.UtcNow;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+        }
+        catch(DbUpdateConcurrencyException) { return Conflict("Submission changed; reload."); }
+        catch(DbUpdateException ex) when(ex.InnerException is SqlException { Number:2601 or 2627 })
+        { return Conflict("A matching record already exists."); }
+        return RedirectToAction(nameof(ProductSubmissionDetails),new {id,submissionId});
+    }
+
     private static string MemberMessage(string en, string ar) =>
         System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar" ? ar : en;
 

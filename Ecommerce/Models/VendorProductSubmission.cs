@@ -25,6 +25,11 @@ public class VendorProductSubmission
     public int OpeningStock { get; set; }
     [MaxLength(20)] public string Status { get; set; } = "Pending";
     public DateTime CreatedAtUtc { get; set; }
+    public int? ReviewedBy { get; set; }
+    public DateTime? ReviewedAtUtc { get; set; }
+    [MaxLength(500)] public string? ReviewNote { get; set; }
+    public int? ApprovedProductId { get; set; }
+    public int? ApprovedListingId { get; set; }
     [Timestamp] public byte[] RowVersion { get; set; } = null!;
     public List<VendorProductSubmissionImage> Images { get; set; } = [];
 }

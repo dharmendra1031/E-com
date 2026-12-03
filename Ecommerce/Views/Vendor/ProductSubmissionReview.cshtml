@@ -1,0 +1,16 @@
+@model EcommerceWebApplication.Models.ViewModels.VendorProductSubmissionsPage
+@{
+    var ar=System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName=="ar";
+    string T(string en,string arabic)=>ar?arabic:en;
+}
+<div class="card alert">
+<h3>@T("Vendor product submissions","طلبات منتجات البائع")</h3>
+<div class="table-responsive"><table class="table table-hover"><thead><tr><th>#</th><th>@T("Product","المنتج")</th><th>SKU</th><th>KD</th><th>@T("Status","الحالة")</th><th></th></tr></thead><tbody>
+@foreach(var s in Model.Rows){<tr><td>@s.SubmissionId</td><td>@(ar?s.NameArb:s.Name)</td><td>@s.SellerSku</td><td>@s.Price.ToString("F3")</td><td>@s.Status</td><td><a asp-action="ProductSubmissionDetails" asp-route-id="@Model.VendorId" asp-route-submissionId="@s.SubmissionId" class="btn btn-sm btn-primary">@T("Review","مراجعة")</a></td></tr>}
+@if(Model.Rows.Count==0){<tr><td colspan="6">@T("No submissions","لا توجد طلبات")</td></tr>}
+</tbody></table></div>
+@if(Model.Page>1){<a asp-action="ProductSubmissionReview" asp-route-id="@Model.VendorId" asp-route-page="@(Model.Page-1)" class="btn btn-default">@T("Previous","السابق")</a>}
+<span>@Model.Page</span>
+@if(Model.HasNext){<a asp-action="ProductSubmissionReview" asp-route-id="@Model.VendorId" asp-route-page="@(Model.Page+1)" class="btn btn-default">@T("Next","التالي")</a>}
+<a asp-action="Index" class="btn btn-default">@T("Back","رجوع")</a>
+</div>

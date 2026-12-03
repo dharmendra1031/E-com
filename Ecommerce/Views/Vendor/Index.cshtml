@@ -28,6 +28,7 @@
                         <td>
                             <a asp-action="Edit" asp-route-id="@vendor.VendorId" class="btn btn-sm btn-primary">@T("Edit", "تعديل")</a>
                             <a asp-action="Listings" asp-route-id="@vendor.VendorId" class="btn btn-sm btn-default">@T("Listings", "العروض")</a>
+                            @if(PaymentReviewConfiguration["Marketplace:VendorProductSubmissionsEnabled"]?.Equals("true",StringComparison.OrdinalIgnoreCase)==true) { <a asp-action="ProductSubmissionReview" asp-route-id="@vendor.VendorId" class="btn btn-sm btn-default">@T("Product submissions","طلبات المنتجات")</a> }
                             @if(PaymentReviewConfiguration["Marketplace:FinancePreviewEnabled"]?.Equals("true",StringComparison.OrdinalIgnoreCase)==true){<a asp-action="Commission" asp-route-id="@vendor.VendorId" class="btn btn-sm btn-default">@T("Commission","العمولة")</a>}
                             <a asp-action="Members" asp-route-id="@vendor.VendorId" class="btn btn-sm btn-default">@T("Users", "المستخدمون")</a>
                             <form asp-action="ChangeStatus" method="post" class="form-inline">
