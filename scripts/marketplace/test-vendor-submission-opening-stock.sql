@@ -50,6 +50,76 @@ IF NOT EXISTS(SELECT 1 FROM dbo.InventoryBalances WHERE VendorListingId=@listing
     OR EXISTS(SELECT 1 FROM dbo.Products WHERE ProductId=@product AND IsActive=1)
     OR EXISTS(SELECT 1 FROM dbo.VendorListings WHERE VendorListingId=@listing AND Status<>'Pending')
     THROW 52936,'Opening ledger or publication boundary failed.',1;
+-- Exercise the real checkout attachment against the posted opening balance.
+-- Publication here is a synthetic disposable-fixture step, not a production activation path.
+DECLARE @secondListing int,@order int=900001,@customer int=1,@quote nvarchar(max),
+        @expiry datetime2(3)=DATEADD(minute,15,SYSUTCDATETIME()),@request uniqueidentifier=NEWID();
+BEGIN TRAN;
+UPDATE dbo.Vendors SET Status='Approved' WHERE VendorId IN (@vendor,@other);
+UPDATE dbo.Products SET IsActive=1 WHERE ProductId=@product;
+UPDATE dbo.VendorListings SET Status='Approved' WHERE VendorListingId=@listing;
+INSERT dbo.VendorListings(VendorId,ProductId,SellerSku,Price,Status)
+VALUES(@other,@product,N'CI-SECOND-SELLER',1.500,'Approved');
+SET @secondListing=SCOPE_IDENTITY();
+-- Second seller uses a synthetic starting balance, isolated by this rollback.
+INSERT dbo.InventoryBalances(VendorListingId,OnHandQuantity,ReservedQuantity) VALUES(@secondListing,3,0);
+INSERT dbo.InventoryTransactions(VendorListingId,OnHandDelta,ReservedDelta,SourceType,SourceId,SourceLineId,CreatedBy,Reason)
+VALUES(@secondListing,3,0,'OpeningStock',@other,@secondListing,3,N'CI second seller');
+IF (SELECT COUNT(*) FROM dbo.MarketplaceAvailableOffers WHERE ProductId=@product)<>2
+    OR NOT EXISTS(SELECT 1 FROM dbo.MarketplaceAvailableOffers WHERE ListingId=@listing AND Price=1.250 AND AvailableQuantity=5)
+    OR NOT EXISTS(SELECT 1 FROM dbo.MarketplaceAvailableOffers WHERE ListingId=@secondListing AND Price=1.500 AND AvailableQuantity=3)
+    THROW 52937,'Independent customer offers unavailable.',1;
+DECLARE @legacyCartCount int=(SELECT COUNT(*) FROM dbo.CartItems WHERE VendorListingId IS NULL);
+DELETE dbo.CartItems WHERE UserId=@customer AND VendorListingId IS NOT NULL;
+INSERT dbo.CartItems(UserId,ProductId,Quantity,Price,VendorListingId)
+VALUES(@customer,@product,2,1.250,@listing),(@customer,@product,1,1.500,@secondListing);
+SET @quote=CONCAT('[{"listingId":',@listing,',"quantity":2,"price":1.250},{"listingId":',@secondListing,',"quantity":1,"price":1.500}]');
+INSERT dbo.Orders(OrderId,CustomerId,MarketplaceRequestId,TotalAmount) VALUES(@order,@customer,@request,4.000);
+EXEC dbo.AttachMarketplaceOrder @order,@customer,@quote,@expiry;
+IF (SELECT COUNT(*) FROM dbo.VendorOrders WHERE OrderId=@order)<>2
+    OR (SELECT SUM(MerchandiseSubtotal) FROM dbo.VendorOrders WHERE OrderId=@order)<>4.000
+    OR (SELECT COUNT(*) FROM dbo.OrderItems WHERE OrderId=@order AND ProductId=@product AND SellerSkuSnapshot IS NOT NULL)<>2
+    OR NOT EXISTS(SELECT 1 FROM dbo.InventoryReservations WHERE OrderId=@order AND VendorListingId=@listing AND Quantity=2 AND Status='Reserved')
+    OR NOT EXISTS(SELECT 1 FROM dbo.InventoryReservations WHERE OrderId=@order AND VendorListingId=@secondListing AND Quantity=1 AND Status='Reserved')
+    OR NOT EXISTS(SELECT 1 FROM dbo.InventoryBalances WHERE VendorListingId=@listing AND OnHandQuantity=5 AND ReservedQuantity=2)
+    OR NOT EXISTS(SELECT 1 FROM dbo.InventoryBalances WHERE VendorListingId=@secondListing AND OnHandQuantity=3 AND ReservedQuantity=1)
+    OR NOT EXISTS(SELECT 1 FROM dbo.Orders WHERE OrderId=@order AND Status=1 AND PaymentStatus=2)
+    OR EXISTS(SELECT 1 FROM dbo.CartItems WHERE UserId=@customer AND VendorListingId IS NOT NULL)
+    OR (SELECT COUNT(*) FROM dbo.CartItems WHERE VendorListingId IS NULL)<>@legacyCartCount
+    THROW 52938,'Vendor submission checkout split/reservation failed.',1;
+ROLLBACK;
+IF EXISTS(SELECT 1 FROM dbo.Orders WHERE OrderId=@order)
+    OR EXISTS(SELECT 1 FROM dbo.VendorOrders WHERE OrderId=@order)
+    OR EXISTS(SELECT 1 FROM dbo.InventoryReservations WHERE OrderId=@order)
+    OR EXISTS(SELECT 1 FROM dbo.VendorListings WHERE VendorListingId=@secondListing)
+    OR NOT EXISTS(SELECT 1 FROM dbo.InventoryBalances WHERE VendorListingId=@listing AND OnHandQuantity=5 AND ReservedQuantity=0)
+    OR EXISTS(SELECT 1 FROM dbo.MarketplaceAvailableOffers WHERE ProductId=@product)
+    THROW 52939,'Checkout fixture rollback failed.',1;
+
+-- Insufficient quantity must roll back parent, line snapshots, reservation and publication.
+BEGIN TRY
+    BEGIN TRAN;
+    UPDATE dbo.Vendors SET Status='Approved' WHERE VendorId=@vendor;
+    UPDATE dbo.Products SET IsActive=1 WHERE ProductId=@product;
+    UPDATE dbo.VendorListings SET Status='Approved' WHERE VendorListingId=@listing;
+    DELETE dbo.CartItems WHERE UserId=@customer AND VendorListingId IS NOT NULL;
+    INSERT dbo.CartItems(UserId,ProductId,Quantity,Price,VendorListingId) VALUES(@customer,@product,6,1.250,@listing);
+    SET @quote=CONCAT('[{"listingId":',@listing,',"quantity":6,"price":1.250}]');
+    INSERT dbo.Orders(OrderId,CustomerId,MarketplaceRequestId,TotalAmount) VALUES(@order,@customer,@request,7.500);
+    EXEC dbo.AttachMarketplaceOrder @order,@customer,@quote,@expiry;
+    THROW 52940,'Overselling accepted.',1;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE()<>0 ROLLBACK;
+    IF ERROR_NUMBER()<>51404 THROW;
+END CATCH;
+IF EXISTS(SELECT 1 FROM dbo.Orders WHERE OrderId=@order)
+    OR EXISTS(SELECT 1 FROM dbo.OrderItems WHERE OrderId=@order)
+    OR EXISTS(SELECT 1 FROM dbo.InventoryReservations WHERE OrderId=@order)
+    OR NOT EXISTS(SELECT 1 FROM dbo.InventoryBalances WHERE VendorListingId=@listing AND OnHandQuantity=5 AND ReservedQuantity=0)
+    OR EXISTS(SELECT 1 FROM dbo.MarketplaceAvailableOffers WHERE ProductId=@product)
+    THROW 52941,'Oversell rollback or visibility failed.',1;
+PRINT 'Vendor submission checkout: two sellers, quote, unpaid split order, reservation, oversell rejection and rollback passed.';
 DELETE dbo.InventoryTransactions WHERE VendorListingId=@listing;
 DELETE dbo.InventoryBalances WHERE VendorListingId=@listing;
 DELETE dbo.VendorProductSubmissions WHERE SubmissionId=@submission;
