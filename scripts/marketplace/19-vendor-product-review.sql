@@ -11,7 +11,8 @@ BEGIN
     SELECT @old=name FROM sys.check_constraints WHERE parent_object_id=OBJECT_ID('dbo.VendorProductSubmissions')
         AND parent_column_id=COLUMNPROPERTY(OBJECT_ID('dbo.VendorProductSubmissions'),'Status','ColumnId');
     IF @old IS NULL THROW 52910,'Expected pending-only constraint missing.',1;
-    EXEC(N'ALTER TABLE dbo.VendorProductSubmissions DROP CONSTRAINT '+QUOTENAME(@old));
+    DECLARE @dropConstraint nvarchar(max)=N'ALTER TABLE dbo.VendorProductSubmissions DROP CONSTRAINT '+QUOTENAME(@old);
+    EXEC sys.sp_executesql @dropConstraint;
 END;
 IF OBJECT_ID('dbo.CK_VendorProductSubmission_Review','C') IS NULL
     EXEC(N'ALTER TABLE dbo.VendorProductSubmissions WITH CHECK ADD CONSTRAINT CK_VendorProductSubmission_Review CHECK(
