@@ -4,6 +4,8 @@
     string T(string en,string arabic)=>ar?arabic:en;
     var candidates=(List<EcommerceWebApplication.Models.ViewModels.VendorProductCandidate>)ViewBag.Candidates;
     var images=(List<long>)ViewBag.ImageIds;
+    var ready=ViewBag.OpeningStockInfo as EcommerceWebApplication.Models.ViewModels.VendorSubmissionOpeningStockInfo;
+    bool previewEnabled=ViewBag.PublicationPreviewEnabled is bool enabled && enabled;
 }
 <div class="card alert">
 <h3>@T("Review product submission","مراجعة طلب المنتج") #@Model.SubmissionId</h3>
@@ -64,8 +66,7 @@
 {
     <p>@T("Preview published at (UTC)","وقت نشر المعاينة"): @Model.PublishedAtUtc | @T("Admin ID","معرف المسؤول"): @Model.PublishedBy</p>
 }
-else if(ViewBag.PublicationPreviewEnabled == true &&
-    ViewBag.OpeningStockInfo is EcommerceWebApplication.Models.ViewModels.VendorSubmissionOpeningStockInfo ready &&
+else if(previewEnabled && ready != null &&
     ready.ListingStatus == "Pending" && Model.OpeningStock > 0 &&
     ready.PostedQuantity == Model.OpeningStock && ready.OnHandQuantity == Model.OpeningStock &&
     ready.ReservedQuantity == 0)

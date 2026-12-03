@@ -96,8 +96,29 @@ IF (SELECT COUNT(*) FROM dbo.VendorOrders WHERE OrderId=@order)<>2
     OR EXISTS(SELECT 1 FROM dbo.CartItems WHERE UserId=@customer AND VendorListingId IS NOT NULL)
     OR (SELECT COUNT(*) FROM dbo.CartItems WHERE VendorListingId IS NULL)<>@legacyCartCount
     THROW 52938,'Vendor submission checkout split/reservation failed.',1;
+
+-- Synthetic verified evidence, not a gateway call. Test the real payment ledger on
+-- the same two-seller order and original submitted-product opening balance.
+DECLARE @invoice bigint=900001;
+EXEC dbo.BeginMarketplacePayment @order,@customer;
+EXEC dbo.LinkMarketplaceInvoice @order,@invoice,@request;
+EXEC dbo.ConfirmMarketplacePayment @order,@invoice,@request,N'CI_SUBMISSION_PAY',4.000,'KWD';
+EXEC dbo.ConfirmMarketplacePayment @order,@invoice,@request,N'CI_SUBMISSION_PAY',4.000,'KWD';
+IF (SELECT COUNT(*) FROM dbo.Payments WHERE OrderId=@order)<>1
+    OR NOT EXISTS(SELECT 1 FROM dbo.Payments WHERE OrderId=@order AND AmountPaid=4.000 AND PaymentStatus=1)
+    OR NOT EXISTS(SELECT 1 FROM dbo.Orders WHERE OrderId=@order AND PaymentStatus=1)
+    OR NOT EXISTS(SELECT 1 FROM dbo.MarketplacePaymentAttempts WHERE OrderId=@order AND State='Paid' AND InvoiceId=@invoice)
+    OR (SELECT COUNT(*) FROM dbo.InventoryReservations WHERE OrderId=@order AND Status='Consumed')<>2
+    OR (SELECT COUNT(*) FROM dbo.InventoryTransactions WHERE SourceType='Consume' AND SourceId=@order)<>2
+    OR NOT EXISTS(SELECT 1 FROM dbo.InventoryBalances WHERE VendorListingId=@listing AND OnHandQuantity=3 AND ReservedQuantity=0)
+    OR NOT EXISTS(SELECT 1 FROM dbo.InventoryBalances WHERE VendorListingId=@secondListing AND OnHandQuantity=2 AND ReservedQuantity=0)
+    THROW 52960,'Paid checkout or replay changed inventory or payment incorrectly.',1;
+PRINT 'Vendor submission payment: paid order, two consumed reservations, single payment and replay passed.';
 ROLLBACK;
 IF EXISTS(SELECT 1 FROM dbo.Orders WHERE OrderId=@order)
+    OR EXISTS(SELECT 1 FROM dbo.Payments WHERE OrderId=@order)
+    OR EXISTS(SELECT 1 FROM dbo.MarketplacePaymentAttempts WHERE OrderId=@order)
+    OR EXISTS(SELECT 1 FROM dbo.InventoryTransactions WHERE SourceType='Consume' AND SourceId=@order)
     OR EXISTS(SELECT 1 FROM dbo.VendorOrders WHERE OrderId=@order)
     OR EXISTS(SELECT 1 FROM dbo.InventoryReservations WHERE OrderId=@order)
     OR EXISTS(SELECT 1 FROM dbo.VendorListings WHERE VendorListingId=@secondListing)
