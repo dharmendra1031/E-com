@@ -323,7 +323,7 @@ namespace EcommerceWebApplication.Controllers
                 RestoreEditDisplay(model);
                 return View(model);
             }
-            using var transaction = await _context.Database.BeginTransactionAsync();
+            using var transaction = await _context.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
             try
             {
                 var product = _context.Products
@@ -332,6 +332,11 @@ namespace EcommerceWebApplication.Controllers
 
                 if (product == null)
                     return NotFound();
+
+                // Submission-derived inactive products must not bypass the publication workflow.
+                if (!product.IsActive && model.IsActive &&
+                    await VendorSubmissionPublicationGuard.BlockProductActivationAsync(_context, product.ProductId, ct))
+                    return Conflict("Vendor submission product requires controlled publication.");
 
                 // Dropdown preload
                 ViewBag.Categories = _context.Categories.Where(c => c.IsActive).ToList();

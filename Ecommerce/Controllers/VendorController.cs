@@ -475,6 +475,9 @@ public class VendorController(EcommerceDbContext db, IConfiguration configuratio
         if (status == "Approved" && (listing.Vendor.Status != "Approved" || !listing.Product.IsActive ||
             listing.Status is not ("Pending" or "Inactive"))) return BadRequest();
         if (status == "Inactive" && listing.Status == "Inactive") return BadRequest();
+        if (status == "Approved" &&
+            await VendorSubmissionPublicationGuard.BlockListingApprovalAsync(db, listingId, ct))
+            return Conflict("Vendor submission listing requires controlled publication.");
         listing.Status = status;
         try
         {

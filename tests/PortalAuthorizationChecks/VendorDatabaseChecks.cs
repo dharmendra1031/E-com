@@ -89,6 +89,25 @@ internal static class VendorDatabaseChecks
         Check(await owner.Reports(b,DateTime.UtcNow.Date.AddDays(-90),DateTime.UtcNow.Date,ct) is BadRequestResult,
             "Unbounded sales report accepted.");
 
+        // Verify the shared publication guard against real SQL data, even when intake is OFF.
+        var guardedListing = await db.VendorListings.AsNoTracking().Where(l=>l.VendorId==b)
+            .Select(l=>new {l.VendorListingId,l.ProductId}).FirstAsync(ct);
+        Check(!await VendorSubmissionPublicationGuard.BlockProductActivationAsync(db,guardedListing.ProductId,ct) &&
+            !await VendorSubmissionPublicationGuard.BlockListingApprovalAsync(db,guardedListing.VendorListingId,ct),
+            "Unrelated legacy product/listing blocked.");
+        var requestId=Guid.NewGuid();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT dbo.VendorProductSubmissions(VendorId,CreatedBy,RequestId,Name,NameArb,CategoryId,SubCategoryId,SellerSku,Price,OpeningStock,Status,CreatedAtUtc,ReviewedBy,ReviewedAtUtc,ReviewNote,ApprovedProductId,ApprovedListingId)
+            VALUES({b},1,{requestId},N'CI guard',N'اختبار',1,1,N'CI-PUBLICATION-GUARD',1.250,5,N'Approved',SYSUTCDATETIME(),3,SYSUTCDATETIME(),N'CI review',{guardedListing.ProductId},{guardedListing.VendorListingId})
+            """,ct);
+        Check(await VendorSubmissionPublicationGuard.BlockProductActivationAsync(db,guardedListing.ProductId,ct) &&
+            await VendorSubmissionPublicationGuard.BlockListingApprovalAsync(db,guardedListing.VendorListingId,ct),
+            "Submission activation guard failed.");
+        Check(!await VendorSubmissionPublicationGuard.BlockListingApprovalAsync(db,-1,ct),
+            "Unrelated listing blocked.");
+        await db.Database.ExecuteSqlInterpolatedAsync($"DELETE dbo.VendorProductSubmissions WHERE RequestId={requestId}",ct);
+        Console.WriteLine("Vendor submission publication guard: legacy and approved mapping boundaries passed.");
+        
         // Explicit finance grant still must not elevate manager or staff to owner.
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT dbo.Users(UserId,RoleId) SELECT 98,RoleId FROM dbo.[Role] WHERE RoleName='VendorManager';
