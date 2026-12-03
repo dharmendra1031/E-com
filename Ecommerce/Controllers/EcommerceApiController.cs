@@ -3268,89 +3268,13 @@ namespace EcommerceWebApplication.Controllers
         //}
         [HttpPost]
         [Authorize(AuthenticationSchemes = CustomerApiAuth.Scheme, Roles = "Customer")]
-        public async Task<IActionResult> CancelOrder(int orderId, string lang = "en")
+        public Task<IActionResult> CancelOrder(int orderId, string lang = "en")
         {
-            if (CurrentCustomerId() is not int actor) return Unauthorized();
-            bool isArabic = lang?.ToLower() == "ar";
-
-            await using var transaction = await _context.Database.BeginTransactionAsync();
-
-            try
-            {
-                var order = await _context.Orders.FindAsync(orderId);
-
-                if (order == null)
-                {
-                    return NotFound(isArabic
-                        ? "الطلب غير موجود"
-                        : "Order not found");
-                }
-
-
-                if (order.Status == 2 || order.Status == 4 || order.Status == 5)
-                {
-                    return BadRequest(new
-                    {
-                        message = isArabic
-                            ? "لا يمكن الإلغاء بعد الشحن"
-                            : "Cannot cancel after shipment"
-                    });
-                }
-
-                // ❌ Already cancelled
-                if (order.Status == 3)
-                {
-                    return BadRequest(new
-                    {
-                        message = isArabic
-                            ? "تم إلغاء الطلب بالفعل"
-                            : "Order already cancelled"
-                    });
-                }
-
-
-                var orderItems = await _context.OrderItems
-                    .Where(x => x.OrderId == orderId)
-                    .ToListAsync();
-
-
-                foreach (var item in orderItems)
-                {
-                    _context.ProductStocks.Add(new ProductStock
-                    {
-                        ProductId = item.ProductId,
-                        StockQty = item.Quantity,
-                        CreatedAt = DateTime.Now,
-                        CreatedBy = 1
-                    });
-                }
-
-
-                order.Status = 3; // Cancelled
-                order.UpdatedAt = DateTime.Now;
-
-                await _context.SaveChangesAsync();
-                await transaction.CommitAsync();
-
-                return Ok(new
-                {
-                    message = isArabic
-                        ? "تم إلغاء الطلب وإرجاع المخزون"
-                        : "Order cancelled and stock restored"
-                });
-            }
-            catch (Exception ex)
-            {
-                await transaction.RollbackAsync();
-
-                return StatusCode(500, new
-                {
-                    message = isArabic ? "فشل إلغاء الطلب" : "Cancel failed",
-                    error = ex.Message
-                });
-            }
+            // Legacy cancellation did not scope the order to the customer, reconcile
+            // payment/refund evidence or protect stock restoration against concurrent retries.
+            // Keep this route fail-closed alongside the retired mobile checkout routes.
+            return Task.FromResult<IActionResult>(LegacyCheckoutUnavailable.Result());
         }
-
 
 
         [HttpPost]

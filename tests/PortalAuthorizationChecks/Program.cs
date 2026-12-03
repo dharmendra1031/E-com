@@ -111,6 +111,8 @@ CheckUnavailable(blockedApi.PlaceOrder(null!));
 CheckUnavailable(blockedApi.GuestRegister(null!));
 CheckUnavailable(blockedApi.UpdateStatus(null!));
 CheckUnavailable(blockedApi.ErrorUpdateStatus(null!));
+CheckUnavailable(await blockedApi.CancelOrder(1));
+CheckUnavailable(await blockedApi.CancelOrder(int.MaxValue, "ar"));
 var blockedPayment = new PaymentApiController();
 CheckUnavailable(blockedPayment.SendPayment(null!));
 CheckUnavailable(blockedPayment.ExecutePayment(null!));
@@ -359,6 +361,7 @@ Check(typeof(ReportController).GetMethod("OrderInvoicePrint")!.GetCustomAttribut
 foreach(var action in new[]{"AddOrUpdateCart","RemoveFromCart"})
     Check(typeof(WebCartController).GetMethod(action)!.IsDefined(typeof(ValidateAntiForgeryTokenAttribute)),"Legacy cart mutation missing CSRF.");
 
+await MarketplaceReleaseGateChecks.RunAsync();
 await ProductImageChecks.RunAsync();
 if (Environment.GetEnvironmentVariable("MARKETPLACE_TEST_CONNECTION") is { Length: > 0 } marketplaceConnection)
     await VendorDatabaseChecks.RunAsync(marketplaceConnection);
